@@ -54,7 +54,7 @@ export const setUnauthorizedHandler = (fn) => { onUnauthorized = fn; };
 const BLOCKED_MSG_RE = /(تم إيقاف هذا الحساب|حسابك غير مفعّل|حسابك لم يُعتمد|هذا الحساب غير متاح)/;
 
 // مسارات الدخول العامة: 401/403 فيها معناها "بيانات غلط" مو "انتهت الجلسة"
-const PUBLIC_AUTH = /^\/auth\/(otp|password\/(login|login-code|recover|forgot)|passkey\/login)/;
+const PUBLIC_AUTH = /^\/auth\/(otp|password\/(login|login-code|recover|forgot|reset-with-otp)|passkey\/login)/;
 
 function showLogoutNotice(message) {
   try {
@@ -195,6 +195,11 @@ export const api = {
   sessions: () => request("/auth/sessions"),
   revokeSession: async (id) => { const r = await request(`/auth/sessions/${id}/revoke`, { method: "POST", body: {} }); if (r?.self) session.clear(); return r; },
   logoutAll: async () => { await request("/auth/password/logout-all", { method: "POST", body: {} }); session.clear(); },
+  resetWithOtp: async (accountType, phone, otp, newPassword) => {
+    const data = await request("/auth/password/reset-with-otp", { method: "POST", body: { accountType, phone, otp, newPassword } });
+    session.save(data.token, data.actor);
+    return data;
+  },
   forgotPassword: (accountType, phone, reason) => request("/auth/password/forgot", { method: "POST", body: { accountType, phone, reason } }),
   passwordRequests: () => request("/auth/password/requests"),
   dismissPasswordRequest: (id) => request(`/auth/password/requests/${id}/dismiss`, { method: "POST", body: {} }),

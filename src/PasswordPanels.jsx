@@ -116,6 +116,9 @@ export function PasswordSteps({
   const [phoneErr, setPhoneErr] = useState("");
   const [sent, setSent] = useState("");
   const [newRecovery, setNewRecovery] = useState("");
+  const [otpSent, setOtpSent] = useState(false);
+  const [otp, setOtp] = useState("");
+  const [viaAdmin, setViaAdmin] = useState(false);
 
   const checkPhone = () => { const e = phoneError(phone); setPhoneErr(e || ""); return !e; };
   const login = useAction(async () => { await onPasswordLogin(normalizePhone(phone), pw); });
@@ -124,6 +127,15 @@ export function PasswordSteps({
   const forgot = useAction(async () => {
     const r = await api.forgotPassword(accountType, normalizePhone(phone), reason.trim());
     setSent(r?.message || "تم إرسال طلبك للإدارة");
+  });
+  const sendOtp = useAction(async () => {
+    const r = await api.requestOtp(accountType, normalizePhone(phone));
+    if (r?.skipOtp && r?.otp) setOtp(String(r.otp));
+    setOtpSent(true);
+  });
+  const resetPw = useAction(async () => {
+    await api.resetWithOtp(accountType, normalizePhone(phone), otp, pw);
+    await onAdopt();
   });
   const recover = useAction(async () => {
     const r = await onRecover(normalizePhone(phone), rc, pw);
@@ -169,31 +181,72 @@ export function PasswordSteps({
   }
 
   if (step === "forgot") {
+    const back = (
+      <div className="pw-links">
+        {allowRecovery && <button className="link-btn" onClick={() => setStep("recover")}>عندي رمز استرجاع</button>}
+        <button className="link-btn" onClick={() => { setSent(""); setOtpSent(false); setViaAdmin(false); setOtp(""); setPw(""); setStep("password"); }}>رجوع</button>
+      </div>
+    );
+    if (viaAdmin) {
+      return (
+        <div className="login-card">
+          <style>{SEC_CSS}</style>
+          {phoneField}
+          {sent ? (
+            <>
+              <p className="sec-ok">{sent}</p>
+              <p className="hint">الإدارة راح تراجع طلبك وتتواصل معاك برمز دخول مؤقت.</p>
+            </>
+          ) : (
+            <>
+              <label className="field-label">سبب الطلب</label>
+              <textarea className="field-input" rows={3} value={reason} placeholder="مثال: نسيت كلمة المرور / غيرت تلفوني"
+                onChange={(e) => setReason(e.target.value)} />
+              {forgot.error && <p className="field-error">{forgot.error}</p>}
+              <button className="btn-primary" disabled={forgot.pending || reason.trim().length < 3}
+                onClick={() => checkPhone() && forgot.run().catch(() => {})}>
+                {forgot.pending ? "جارٍ الإرسال…" : "إرسال الطلب للإدارة"}
+              </button>
+            </>
+          )}
+          <div className="pw-links"><button className="link-btn" onClick={() => setViaAdmin(false)}>رجوع للرمز عبر الرسائل</button></div>
+        </div>
+      );
+    }
     return (
       <div className="login-card">
         <style>{SEC_CSS}</style>
         {phoneField}
-        {sent ? (
+        {!otpSent ? (
           <>
-            <p className="sec-ok">{sent}</p>
-            <p className="hint">الإدارة راح تراجع طلبك وتتواصل معاك برمز دخول مؤقت.</p>
+            <p className="hint">راح نرسل لك رمز على هاتفك، وبعدها تحط كلمة مرور جديدة.</p>
+            {sendOtp.error && <p className="field-error">{sendOtp.error}</p>}
+            <button className="btn-primary" disabled={sendOtp.pending}
+              onClick={() => checkPhone() && sendOtp.run().catch(() => {})}>
+              {sendOtp.pending ? "جارٍ الإرسال…" : "أرسل لي رمز على هاتفي"}
+            </button>
           </>
         ) : (
           <>
-            <label className="field-label">سبب الطلب</label>
-            <textarea className="field-input" rows={3} value={reason} placeholder="مثال: نسيت كلمة المرور / غيرت تلفوني"
-              onChange={(e) => setReason(e.target.value)} />
-            {forgot.error && <p className="field-error">{forgot.error}</p>}
-            <button className="btn-primary" disabled={forgot.pending || reason.trim().length < 3}
-              onClick={() => checkPhone() && forgot.run().catch(() => {})}>
-              {forgot.pending ? "جارٍ الإرسال…" : "إرسال الطلب للإدارة"}
+            <p className="sec-ok">تم إرسال الرمز لهاتفك</p>
+            <label className="field-label">الرمز (4 أرقام)</label>
+            <input className="field-input" dir="ltr" style={{ textAlign: "center", letterSpacing: 8 }} inputMode="numeric" maxLength={4}
+              placeholder="••••" value={otp} autoComplete="one-time-code"
+              onChange={(e) => setOtp(digits6(e.target.value).slice(0, 4))} />
+            <label className="field-label">كلمة المرور الجديدة</label>
+            <PwInput value={pw} onChange={setPw} placeholder="6 أحرف على الأقل" autoComplete="new-password" />
+            {resetPw.error && <p className="field-error">{resetPw.error}</p>}
+            <button className="btn-primary" disabled={resetPw.pending || otp.length < 4 || pw.length < 6}
+              onClick={() => checkPhone() && resetPw.run().catch(() => {})}>
+              {resetPw.pending ? "جارٍ الحفظ…" : "حفظ كلمة المرور والدخول"}
             </button>
+            <div className="pw-links">
+              <button className="link-btn" disabled={sendOtp.pending} onClick={() => sendOtp.run().catch(() => {})}>إعادة إرسال الرمز</button>
+            </div>
           </>
         )}
-        <div className="pw-links">
-          {allowRecovery && <button className="link-btn" onClick={() => setStep("recover")}>عندي رمز استرجاع</button>}
-          <button className="link-btn" onClick={() => { setSent(""); setStep("password"); }}>رجوع</button>
-        </div>
+        {!otpSent && <div className="pw-links"><button className="link-btn" onClick={() => setViaAdmin(true)}>ما وصلني رمز؟ أرسل طلب للإدارة</button></div>}
+        {back}
       </div>
     );
   }
